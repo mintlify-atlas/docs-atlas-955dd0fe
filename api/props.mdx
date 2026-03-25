@@ -1,0 +1,170 @@
+---
+title: 'props'
+description: 'Java-style Properties file parser and a lazily-evaluated, read-only property descriptor for Python classes.'
+---
+
+The `props` module provides two independent utilities: `Properties`, a Python port of `java.util.Properties` for reading and writing `.properties` files, and `lazyproperty`, a descriptor that evaluates a method only on first access and caches the result.
+
+## Properties
+
+A Python replacement for `java.util.Properties`. Reads files that use `key=value`, `key:value`, or whitespace-separated `key value` syntax. Supports `#` comments, backslash line continuation, and `${}` placeholder substitution.
+
+```python
+from alexber.utils.props import Properties
+
+props = Properties()
+
+with open('app.properties', 'r') as f:
+    props.load(f)
+
+db_host = props.getProperty('db.host')
+db_host = props['db.host']  # equivalent dict-style access
+```
+
+### `__init__`
+
+<ParamField path="props" type="dict">
+  Optional initial property dictionary. Currently unused — pass `None` or omit.
+</ParamField>
+
+### `load(stream)`
+
+Parses a `.properties` file from an open readable stream and populates the internal property dictionary.
+
+```python
+with open('config.properties', 'r') as f:
+    props.load(f)
+```
+
+<ParamField path="stream" type="IO" required>
+  Any readable stream (file object, `io.StringIO`, etc.).
+</ParamField>
+
+**Raises:** `IOError` — propagated from the underlying stream read.
+
+### `getProperty(key)`
+
+Returns the value for the given key, or an empty string if the key is not found.
+
+<ParamField path="key" type="str" required>
+  Property key to look up.
+</ParamField>
+
+**Returns:** `str` — the property value, or `''` if absent.
+
+### `setProperty(key, value)`
+
+Sets a property. Both key and value must be strings.
+
+<ParamField path="key" type="str" required>
+  Property key.
+</ParamField>
+
+<ParamField path="value" type="str" required>
+  Property value.
+</ParamField>
+
+**Raises:** `TypeError` — if either argument is not a string.
+
+### `propertyNames()`
+
+Returns an iterator over all property keys.
+
+**Returns:** `KeysView[str]`
+
+### `list(out=sys.stdout)`
+
+Prints all properties to a stream in `key=value` format.
+
+<ParamField path="out" type="IO">
+  Output stream. Defaults to `sys.stdout`.
+</ParamField>
+
+### `store(out, header="")`
+
+Writes all properties to a writable file stream with a timestamp header.
+
+<ParamField path="out" type="IO" required>
+  Writable file stream. Must be opened in write mode (`'w'`).
+</ParamField>
+
+<ParamField path="header" type="str">
+  Optional comment header written as the first line. Defaults to `""`.
+</ParamField>
+
+**Raises:** `ValueError` — if the stream is not opened in write mode. `IOError` — propagated from the stream.
+
+### `as_dict()`
+
+Returns the internal properties as a plain `OrderedDict`.
+
+**Returns:** `OrderedDict[str, str]`
+
+### Dict-style access
+
+`Properties` supports direct dictionary-style get and set via `__getitem__` and `__setitem__`:
+
+```python
+props['server.port'] = '8080'
+print(props['server.port'])  # '8080'
+```
+
+---
+
+## lazyproperty
+
+Decorator like `@property`, but the decorated method is evaluated only on the **first access**. The result is cached in the instance's `__dict__` and returned directly on every subsequent access without re-evaluation.
+
+```python
+from alexber.utils.props import lazyproperty
+
+class MyModel:
+    @lazyproperty
+    def expensive_data(self):
+        print('Computing...')
+        return [i ** 2 for i in range(1_000_000)]
+
+obj = MyModel()
+obj.expensive_data  # prints 'Computing...' and caches result
+obj.expensive_data  # returns cached result immediately
+```
+
+`lazyproperty` is a **data descriptor** — it lives in the class `__dict__` and its `__get__` is invoked on every attribute access, ensuring the cache in the instance `__dict__` is used after the first evaluation.
+
+### `__init__(fget)`
+
+<ParamField path="fget" type="Callable[[self], any]" required>
+  The method to decorate. Must accept only `self` as a parameter (same constraint as `@property`). The method's `__name__`, `__doc__`, and other attributes are copied to the descriptor via `functools.update_wrapper`.
+</ParamField>
+
+### Immutability
+
+`lazyproperty` is **read-only**. Attempting to assign to a `lazyproperty` attribute unconditionally raises `AttributeError`.
+
+```python
+obj.expensive_data = 42  # raises AttributeError: can't set attribute
+```
+
+<Warning>
+`lazyproperty` is not suitable for wrapping plain functions (as opposed to instance methods) because it is not directly callable.
+</Warning>
+
+---
+
+## IllegalArgumentException
+
+Exception raised internally by `Properties` when a `.properties` file contains a malformed line.
+
+```python
+from alexber.utils.props import IllegalArgumentException
+
+try:
+    props.load(stream)
+except IllegalArgumentException as e:
+    print(f'Parse error at line {e.lineno}: {e.msg}')
+```
+
+| Attribute | Type | Description |
+|---|---|---|
+| `lineno` | `int` | Line number in the source file where the error occurred. |
+| `msg` | `str` | Human-readable error description. |

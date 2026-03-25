@@ -1,0 +1,140 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "AlexBerUtils",
+  "projectDescription": "A collection of Python utility modules covering async/threading primitives, configuration parsing, application helpers, caching, and more.",
+  "theme": "mint",
+  "primaryColor": "#4680af",
+  "lightColor": "#f5e071",
+  "darkColor": "#c0d4dd",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Concurrency & Async",
+            "pages": [
+              "guides/thread-locals",
+              "guides/rlock",
+              "guides/locking-proxy",
+              "guides/async-execution",
+              "guides/context-vars"
+            ]
+          },
+          {
+            "group": "Configuration & Parsing",
+            "pages": [
+              "guides/init-app-conf",
+              "guides/ymlparsers",
+              "guides/parsers"
+            ]
+          },
+          {
+            "group": "Application Utilities",
+            "pages": [
+              "guides/mains",
+              "guides/files",
+              "guides/importer",
+              "guides/processinvokes",
+              "guides/stdlogging"
+            ]
+          },
+          {
+            "group": "Advanced Features",
+            "pages": [
+              "guides/async-cache",
+              "guides/similarity-search",
+              "guides/randoms",
+              "guides/deploys"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Core Modules",
+            "pages": [
+              "api/thread-locals",
+              "api/cache",
+              "api/mains"
+            ]
+          },
+          {
+            "group": "Configuration Modules",
+            "pages": [
+              "api/init-app-conf",
+              "api/ymlparsers",
+              "api/parsers"
+            ]
+          },
+          {
+            "group": "Utility Modules",
+            "pages": [
+              "api/files",
+              "api/importer",
+              "api/inspects",
+              "api/stdlogging",
+              "api/props"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Reentrant async/sync RLock with fairness guarantees",
+    "LockingProxy for thread-safe wrapping of arbitrary objects",
+    "exec_in_executor with ContextVar preservation across async boundaries",
+    "AsyncExecutionQueue for managed async task execution",
+    "Hierarchical YAML configuration parsing with profile support",
+    "Async LRU/LFU cache with TTL and profiling statistics",
+    "In-memory cosine similarity search for small vector sets",
+    "Statistical sampling across multiple distributions",
+    "Thread-local variable management utilities",
+    "Application startup helpers (path fixing, env loading, process management)"
+  ],
+  "publicApiSurface": [
+    "alexber.utils.thread_locals.RLock",
+    "alexber.utils.thread_locals.LockingProxy",
+    "alexber.utils.thread_locals.exec_in_executor",
+    "alexber.utils.thread_locals.exec_in_executor_threading_future",
+    "alexber.utils.thread_locals.AsyncExecutionQueue",
+    "alexber.utils.thread_locals.lift_to_async",
+    "alexber.utils.thread_locals.get_context_vars",
+    "alexber.utils.thread_locals.reset_context_vars",
+    "alexber.utils.thread_locals.FutureWrapper",
+    "alexber.utils.thread_locals.chain_future_results",
+    "alexber.utils.cache.AsyncCache",
+    "alexber.utils.cache.async_cache",
+    "alexber.utils.init_app_conf.parse_config",
+    "alexber.utils.init_app_conf.initConfig",
+    "alexber.utils.ymlparsers.load",
+    "alexber.utils.ymlparsers.safe_dump",
+    "alexber.utils.ymlparsers.DisableVarSubst",
+    "alexber.utils.mains.fixabscwd",
+    "alexber.utils.mains.FixRelCwd",
+    "alexber.utils.mains.GuardedWorkerException",
+    "alexber.utils.mains.load_env",
+    "alexber.utils.mains.fix_env",
+    "alexber.utils.mains.make_hashable",
+    "alexber.utils.in_memory_similarity_search.find_most_similar",
+    "alexber.utils.in_memory_similarity_search.find_most_similar_with_scores",
+    "alexber.utils.randoms.Sampler",
+    "alexber.utils.stdlogging.initStream",
+    "alexber.utils.files.join_files",
+    "alexber.utils.importer.importer",
+    "alexber.utils.parsers.parse_sys_args",
+    "alexber.utils.inspects.resolve_function_args",
+    "alexber.utils.inspects.update_function_defaults"
+  ]
+}

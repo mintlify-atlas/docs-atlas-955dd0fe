@@ -1,0 +1,123 @@
+---
+title: 'Stream to logger adapter'
+description: 'Redirect stdout or stderr to a Python logger so all output is captured by the logging system.'
+---
+
+The `alexber.utils.stdlogging` module provides a `StreamToLogger` adapter and the `initStream()` helper that replaces a stream (typically `sys.stderr` or `sys.stdout`) with a logger-backed object. Every line written to the stream is forwarded to a Python `logging.Logger`.
+
+This is particularly useful in Docker containers and other environments where application logs must be captured from a single stream.
+
+## `initStream()`
+
+The preferred API for redirecting a stream to a logger.
+
+```python
+import logging
+from alexber.utils.stdlogging import initStream
+
+log = logging.getLogger('stderr')
+initStream(logger=log, logger_level=logging.ERROR)
+
+# sys.stderr is now backed by the logger
+import sys
+print('something went wrong', file=sys.stderr)  # routed to log.error(...)
+```
+
+### Parameters
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `logger` | `logging.Logger` | `logging.getLogger('stderr')` | Logger that receives the stream output. |
+| `logger_level` | `int` or `str` | `logging.ERROR` | Level at which lines are logged. Accepts integer constants (`logging.INFO`) or strings (`"INFO"`). |
+| `stream_getter` | `callable` | Returns `sys.stderr` | Supplier that returns the stream to be wrapped. |
+| `stream_setter` | `callable` | Sets `sys.stderr` | Consumer that installs the wrapped stream. |
+| `adapter_cls` | `type` or `str` | `StreamToLogger` | Adapter class to use. Can be a class or a dotted import string. |
+
+<Note>
+As of v0.13.11, `logger_level` accepts both string level names (`"INFO"`, `"DEBUG"`) and integer constants (`logging.INFO`). String values are normalised to uppercase before lookup.
+</Note>
+
+## `StreamToLogger`
+
+The adapter class that implements the stream interface and forwards writes to a logger. You generally do not need to instantiate this directly — use `initStream()` instead.
+
+```python
+from alexber.utils.stdlogging import StreamToLogger
+import logging
+import sys
+
+log = logging.getLogger('stdout')
+sl = StreamToLogger(logger=log, stream=sys.stdout, logger_level=logging.INFO)
+sys.stdout = sl
+
+print('hello')  # calls log.info('hello')
+```
+
+### Constructor parameters
+
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `logger` | Yes | A `logging.Logger` or compatible logger object. |
+| `stream` | Yes | The original stream being wrapped (`sys.stderr`, `sys.stdout`, etc.). Used only for `flush()`. |
+| `logger_level` / `log_level` | No | Log level. Defaults to `logging.DEBUG`. |
+
+### Methods
+
+- **`write(lines)`** — Splits `lines` on newlines and logs each non-empty line at `log_level`.
+- **`flush()`** — Delegates to the original stream's `flush()` method.
+
+## Redirecting stderr in Docker
+
+In a Docker container, application logs are typically collected from the container's stdout/stderr streams. If your application uses Python's `logging` module with a file handler or a structured formatter, those logs never reach Docker's log collector. Redirecting `sys.stderr` to a logger bridges the gap.
+
+<Steps>
+  <Step title="Configure the logging system">
+    ```python
+    import logging
+
+    logging.basicConfig(
+        level=logging.DEBUG,
+        format='%(asctime)s %(name)s %(levelname)s %(message)s',
+    )
+    ```
+  </Step>
+  <Step title="Redirect stderr to the logger">
+    ```python
+    from alexber.utils.stdlogging import initStream
+    import logging
+
+    initStream(
+        logger=logging.getLogger('stderr'),
+        logger_level=logging.ERROR,
+    )
+    ```
+
+    After this call, anything written to `sys.stderr` — including unhandled exception tracebacks — is logged through the configured logging system.
+  </Step>
+  <Step title="Optionally redirect stdout as well">
+    ```python
+    import sys
+
+    initStream(
+        logger=logging.getLogger('stdout'),
+        logger_level=logging.INFO,
+        stream_getter=lambda: sys.stdout,
+        stream_setter=lambda s: setattr(sys, 'stdout', s),
+    )
+    ```
+  </Step>
+</Steps>
+
+<Warning>
+Redirecting `sys.stdout` is fragile. Some C extensions and third-party libraries write directly to the underlying file descriptor and will bypass the logger. Redirect `sys.stderr` first; only redirect `sys.stdout` if you have a specific need.
+</Warning>
+
+## Using a string log level
+
+```python
+from alexber.utils.stdlogging import initStream
+
+# String levels are accepted since v0.13.11
+initStream(logger_level='WARNING')
+initStream(logger_level='debug')   # case-insensitive
+```

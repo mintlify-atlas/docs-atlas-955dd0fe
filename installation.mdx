@@ -1,0 +1,174 @@
+---
+title: "Installation"
+description: "Install AlexBerUtils via pip, GitHub, or Docker with optional dependency groups."
+---
+
+## Requirements
+
+- Python 3.8+
+- `PyYAML >= 6.0.1` (installed automatically)
+- `packaging >= 23.2` (installed automatically)
+
+## Install from PyPI
+
+The quickest way to install AlexBerUtils:
+
+```bash
+python -m pip install -U alex-ber-utils
+```
+
+This installs the core package with its required dependencies (`PyYAML` and `packaging`).
+
+## Optional dependency groups
+
+AlexBerUtils uses optional extras for features that require additional third-party packages. Install only what you need:
+
+<Tabs>
+  <Tab title="[yml]">
+    Enables YAML-related features used in `ymlparsers.py`, `init_app_conf.py`, and `deploys.py`.
+
+    ```bash
+    python -m pip install alex-ber-utils[yml]
+    ```
+
+    Installs `hiyapyco` and `jinja2`.
+  </Tab>
+  <Tab title="[env]">
+    Enables `.env` file loading used in `deploys.py` and `mains.py`.
+
+    ```bash
+    python -m pip install alex-ber-utils[env]
+    ```
+
+    Installs `python-dotenv`.
+  </Tab>
+  <Tab title="[tests]">
+    Installs test dependencies for running the test suite.
+
+    ```bash
+    python -m pip install alex-ber-utils[tests]
+    ```
+  </Tab>
+  <Tab title="[fabric]">
+    Installs Fabric, used in `fabs.py` for deployment automation.
+
+    ```bash
+    python -m pip install alex-ber-utils[fabric]
+    ```
+  </Tab>
+  <Tab title="[piptools]">
+    Installs `pip-tools` for dependency management.
+
+    ```bash
+    python -m pip install alex-ber-utils[piptools]
+    ```
+  </Tab>
+</Tabs>
+
+## Install from GitHub
+
+To install the latest development version directly from GitHub:
+
+<Steps>
+  <Step title="Install from the master branch archive">
+    ```bash
+    python -m pip install -U https://github.com/alex-ber/AlexBerUtils/archive/master.zip
+    ```
+  </Step>
+  <Step title="Include optional extras (optional)">
+    Append an extras specifier to install optional dependencies at the same time:
+
+    ```bash
+    python -m pip install -U "https://github.com/alex-ber/AlexBerUtils/archive/master.zip#egg=alex-ber-utils[tests]"
+    ```
+  </Step>
+  <Step title="Or download and install from source">
+    ```bash
+    wget https://github.com/alex-ber/AlexBerUtils/archive/master.zip -O master.zip
+    unzip master.zip
+    rm master.zip
+    python -m pip install .
+    ```
+  </Step>
+</Steps>
+
+## Install from source
+
+After cloning the repository, install from the directory that contains `setup.py`:
+
+<CodeGroup>
+
+```bash Core only
+python -m pip install .
+```
+
+```bash With tests
+python -m pip install .[tests]
+```
+
+```bash With YAML support
+python -m pip install .[yml]
+```
+
+```bash With env support
+python -m pip install .[env]
+```
+
+```bash With Fabric
+python -m pip install .[fabric]
+```
+
+```bash With pip-tools
+python -m pip install .[piptools]
+```
+
+</CodeGroup>
+
+### Install from requirements files
+
+You can also pin exact versions using the provided requirements files:
+
+```bash
+python -m pip install -r requirements.txt          # core only
+python -m pip install -r requirements-tests.txt    # test dependencies
+python -m pip install -r requirements-yml.txt      # YAML dependencies
+python -m pip install -r requirements-env.txt      # env dependencies
+python -m pip install -r requirements-fabric.txt   # Fabric
+python -m pip install -r requirements-piptools.txt # pip-tools
+```
+
+## Docker
+
+The `alexberkovich/alex_ber_utils:latest` image includes all AlexBerUtils dependencies. You can use it as a base image for your project:
+
+```dockerfile
+FROM alexberkovich/alex_ber_utils:latest
+
+COPY requirements.txt etc/requirements.txt
+
+RUN set -ex && \
+    pip install --upgrade pip setuptools wheel && \
+    pip install alex_ber_utils && \
+    pip install -r etc/requirements.txt
+
+CMD ["/bin/sh"]
+```
+
+Replace `requirements.txt` with your project's own requirements file.
+
+<Note>
+  The Docker image is a convenient starting point. You can extend it by adding or upgrading dependencies as needed for your specific application.
+</Note>
+
+## Verify installation
+
+Confirm the package installed correctly:
+
+```python
+import alexber.utils
+print("AlexBerUtils installed successfully")
+```
+
+<Tip>
+  If you plan to use YAML-based configuration (`init_app_conf`, `ymlparsers`), install the `[yml]` extra. Most other features work with the core install.
+</Tip>

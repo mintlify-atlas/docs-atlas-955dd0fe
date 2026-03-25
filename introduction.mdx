@@ -1,0 +1,59 @@
+---
+title: "AlexBerUtils"
+description: "A collection of Python utilities for async/threading primitives, configuration parsing, application helpers, caching, and more."
+---
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install AlexBerUtils via pip with optional dependency groups
+  </Card>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get up and running with a working example in minutes
+  </Card>
+  <Card title="Concurrency & Async" icon="bolt" href="/guides/thread-locals">
+    RLock, LockingProxy, exec_in_executor, and AsyncExecutionQueue
+  </Card>
+  <Card title="Configuration" icon="gear" href="/guides/init-app-conf">
+    Hierarchical YAML config parsing with profile support
+  </Card>
+</CardGroup>
+
+## What is AlexBerUtils?
+
+AlexBerUtils is a collection of small, focused Python utility modules that solve common problems in concurrent applications, configuration management, and general Python development. Each module is independently usable and addresses a specific concern.
+
+The library is published on PyPI as `alex-ber-utils` and supports Python 3.8+.
+
+## Key modules
+
+<CardGroup cols={2}>
+  <Card title="thread_locals" icon="lock" href="/guides/rlock">
+    **Concurrency primitives** — Reentrant `RLock` with fairness, `LockingProxy` for thread-safe object wrapping, `exec_in_executor` with `ContextVar` preservation
+  </Card>
+  <Card title="cache" icon="database" href="/guides/async-cache">
+    **Async caching** — `AsyncCache` with LRU/LFU eviction policies, optional TTL, and built-in performance statistics
+  </Card>
+  <Card title="init_app_conf" icon="file-code" href="/guides/init-app-conf">
+    **App configuration** — Parse YAML config files with profile layering, CLI argument merging, and implicit type conversion
+  </Card>
+  <Card title="ymlparsers" icon="file" href="/guides/ymlparsers">
+    **YAML utilities** — Hierarchical YAML loading with Jinja2 variable substitution, built on HiYaPyCo
+  </Card>
+  <Card title="mains" icon="terminal" href="/guides/mains">
+    **App startup helpers** — Working directory fixing, env loading, multiprocess exception guarding, hashable utilities
+  </Card>
+  <Card title="in_memory_similarity_search" icon="magnifying-glass" href="/guides/similarity-search">
+    **Similarity search** — Cosine similarity over small in-memory vector sets for text similarity tasks
+  </Card>
+</CardGroup>
+
+## Why AlexBerUtils?
+
+- **Production-tested** — Each utility addresses a real problem encountered in production Python applications
+- **Minimal dependencies** — Core features require only `PyYAML` and `packaging`; optional extras are clearly separated
+- **Python 3.8+** — Designed for modern Python with full type annotation support
+- **Async-native** — Concurrency utilities work seamlessly with both `threading` and `asyncio`
+
+## License
+
+AlexBerUtils is released under the [BSD 2-Clause License](https://github.com/alex-ber/AlexBerUtils/blob/master/LICENSE.txt).

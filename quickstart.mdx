@@ -1,80 +1,230 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Learn the most common AlexBerUtils patterns with practical, working code examples."
 ---
 
-## Get started in three steps
+This page shows four practical examples that cover the most commonly used parts of AlexBerUtils. Each example uses real code patterns from the library.
 
-Get your documentation site running locally and make your first customization.
+<Note>
+  Install the package before running any examples: `python -m pip install -U alex-ber-utils`
+  For YAML examples, also run: `python -m pip install alex-ber-utils[yml]`
+</Note>
 
-### Step 1: Set up your local environment
+## Thread-safe object access with `LockingProxy`
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+`LockingProxy` wraps any object and ensures every attribute access, method call, item get/set, and iteration is guarded by a lock. It composes multiple locking mixins (`LockingAccessMixin`, `LockingIterableMixin`, `LockingCallableMixin`, etc.) into a single transparent proxy.
 
-### Step 2: Deploy your changes
+<Steps>
+  <Step title="Import the proxy and lock">
+    ```python
+    from threading import RLock
+    from alexber.utils.thread_locals import LockingProxy
+    ```
+  </Step>
+  <Step title="Wrap a shared object">
+    Create an `RLock`, wrap your object with `LockingProxy`, and use the proxy from any thread:
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    ```python
+    import threading
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    shared_data = {"count": 0}
+    lock = threading.RLock()
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    # Wrap the dict — all access through `proxy` is now guarded by `lock`
+    proxy = LockingProxy(obj=shared_data, lock=lock)
 
-### Step 3: Go live
+    def worker():
+        # __getitem__ and __setitem__ are both lock-protected
+        proxy["count"] = proxy["count"] + 1
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    threads = [threading.Thread(target=worker) for _ in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    print(shared_data["count"])  # 10
+    ```
+  </Step>
+  <Step title="Use it as a context manager">
+    `LockingProxy` also supports `with` and `async with` blocks for explicit critical sections:
+
+    ```python
+    with proxy:
+        # entire block is lock-protected
+        proxy["count"] += 1
+    ```
+  </Step>
+</Steps>
+
+<Tip>
+  `LockingProxy` handles both sync and async methods automatically. If the wrapped object has `async def` methods, the proxy wraps them with `async with self._lock` instead.
+</Tip>
+
+---
+
+## Running async code from a sync context with `lift_to_async`
+
+`lift_to_async` lets you call an `async` function from synchronous code while preserving the current `ContextVar` context. This is useful in worker threads that need to drive async operations without owning an event loop.
+
+<Steps>
+  <Step title="Initialize the event loop config">
+    Call `initConfig()` once during application startup from an async context (it requires a running event loop):
+
+    ```python
+    import asyncio
+    from alexber.utils.thread_locals import initConfig
+
+    async def startup():
+        # Must be called from a coroutine so a running loop is available
+        initConfig()
+
+    asyncio.run(startup())
+    ```
+  </Step>
+  <Step title="Call an async function from sync code">
+    After initialization, any synchronous code — including code running in a worker thread — can invoke `lift_to_async`:
+
+    ```python
+    from alexber.utils.thread_locals import lift_to_async
+
+    async def fetch_data(url: str) -> str:
+        # any async logic here
+        await asyncio.sleep(0)  # simulate I/O
+        return f"data from {url}"
+
+    # Called from synchronous code in a non-main thread
+    result = lift_to_async(fetch_data, "https://example.com/api")
+    print(result)  # "data from https://example.com/api"
+    ```
+  </Step>
+</Steps>
+
+<Warning>
+  `lift_to_async` must be called from a **non-main thread** when an event loop is already running. If you call it from the main thread while the loop is active, it raises `RuntimeError`. Use `asyncio.to_thread()` to move synchronous work off the main thread first.
+</Warning>
+
+---
+
+## Parsing app configuration with `parse_config`
+
+`parse_config` in `init_app_conf` merges YAML configuration files with CLI arguments. It supports profile layering (`config.yml` → `config-dev.yml` → `config-local.yml`) and implicit type conversion.
+
+<Steps>
+  <Step title="Install the yml extra">
+    ```bash
+    python -m pip install alex-ber-utils[yml]
+    ```
+  </Step>
+  <Step title="Create a config.yml file">
+    ```yaml
+    # config.yml
+    general:
+      profiles:
+        - dev
+
+    database:
+      host: localhost
+      port: 5432
+      name: mydb
+    ```
+  </Step>
+  <Step title="Initialize and parse">
+    Call `initConfig()` once before your first `parse_config()` call, then use the returned dict throughout your application:
+
+    ```python
+    import alexber.utils.ymlparsers as ymlparsers
+    import alexber.utils.init_app_conf as init_app_conf
+
+    # Initialize ymlparsers (required before parse_config)
+    ymlparsers.initConfig()
+
+    # Initialize init_app_conf with default settings
+    init_app_conf.initConfig()
+
+    # Parse: merges config.yml (and any profile overrides) with CLI args
+    config = init_app_conf.parse_config()
+
+    db_host = config["database"]["host"]   # "localhost" (or CLI override)
+    db_port = config["database"]["port"]   # 5432 (int, not string)
+    print(db_host, db_port)
+    ```
+  </Step>
+  <Step title="Override with CLI arguments">
+    Any key in the YAML file can be overridden at runtime by passing `--key=value` on the command line:
+
+    ```bash
+    python myapp.py --database.host=prod-db.internal --database.port=5433
+    ```
+
+    `parse_config` automatically converts `"5433"` to the integer `5433` (implicit type conversion is on by default).
+  </Step>
+</Steps>
+
+<Note>
+  The `general.profiles` key controls which profile YAML files are layered on top of the base `config.yml`. For example, a profile of `["dev", "local"]` causes `config-dev.yml` then `config-local.yml` to be merged in order, with later files taking precedence.
+</Note>
+
+---
+
+## Simple YAML loading with `ymlparsers.load`
+
+`ymlparsers.load` is a thin wrapper around HiYaPyCo that adds Jinja2 variable substitution and returns an `OrderedDict`. Use it when you need low-level YAML loading without the full `parse_config` pipeline.
+
+<Steps>
+  <Step title="Install the yml extra">
+    ```bash
+    python -m pip install alex-ber-utils[yml]
+    ```
+  </Step>
+  <Step title="Initialize and load a YAML file">
+    ```python
+    import alexber.utils.ymlparsers as ymlparsers
+
+    # Initialize with default settings (must be called once)
+    ymlparsers.initConfig()
+
+    # Load a single YAML file
+    data = ymlparsers.load("config.yml")
+    print(data["database"]["host"])  # "localhost"
+    ```
+  </Step>
+  <Step title="Load multiple YAML files (merge)">
+    Pass multiple file paths to merge them in order. Later files override earlier ones:
+
+    ```python
+    data = ymlparsers.load("config.yml", "config-dev.yml")
+    ```
+  </Step>
+  <Step title="Disable variable substitution">
+    Use the `DisableVarSubst` context manager when you want raw YAML values without Jinja2 rendering:
+
+    ```python
+    with ymlparsers.DisableVarSubst():
+        data = ymlparsers.load("config.yml")
+    ```
+  </Step>
+</Steps>
+
+<Tip>
+  `ymlparsers.load` is the low-level API. For most applications, prefer `init_app_conf.parse_config`, which handles profile layering and CLI argument merging on top of `ymlparsers.load`.
+</Tip>
+
+---
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Concurrency & Async" icon="bolt" href="/guides/thread-locals">
+    Deep dive into `RLock`, `LockingProxy`, `exec_in_executor`, and `AsyncExecutionQueue`.
+  </Card>
+  <Card title="App configuration" icon="gear" href="/guides/init-app-conf">
+    Full reference for `parse_config` profile layering, white-listing, and type conversion.
+  </Card>
+  <Card title="YAML utilities" icon="file" href="/guides/ymlparsers">
+    All options for `ymlparsers.load`, `as_str`, and Jinja2 variable substitution.
+  </Card>
+  <Card title="Async cache" icon="database" href="/guides/async-cache">
+    LRU/LFU caching with TTL support for async workloads.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

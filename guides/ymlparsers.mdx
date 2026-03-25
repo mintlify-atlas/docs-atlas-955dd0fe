@@ -1,0 +1,303 @@
+---
+title: "YAML Parsing Utilities"
+description: "Load and merge hierarchical YAML files with Jinja2 variable substitution using ymlparsers."
+---
+
+The `ymlparsers` module is a streamlined wrapper around the [HiYaPyCo](https://github.com/zerwes/hiyapyco) library. It adds thread-safe Jinja2 variable substitution, a context manager to disable substitution on demand, and a consistent API for loading and dumping YAML.
+
+This module is the low-level backend for `init_app_conf`. It can also be used independently.
+
+<Warning>
+**Optional dependency required.** Install before use:
+
+```bash
+pip install alex-ber-utils[yml]
+```
+
+This installs `hiyapyco` and `jinja2`.
+</Warning>
+
+## Setup
+
+Call `initConfig()` once at application startup before calling any other function:
+
+```python
+import alexber.utils.ymlparsers as ymlparsers
+
+ymlparsers.initConfig()
+```
+
+This sets up the Jinja2 environment, the reentrant thread lock, and default options for `load()` and `safe_dump()`.
+
+---
+
+## Loading YAML files
+
+### `load(yaml_files, **kwargs)`
+
+Loads and merges one or more YAML files hierarchically. Files listed later override earlier ones. Returns an `OrderedDict`.
+
+By default:
+- Lists are **replaced**, not merged (`mergelists=False`)
+- Jinja2 variable substitution is **enabled** (`interpolate=True`)
+- Values are cast to Python types after interpolation (`castinterpolated=True`)
+- Method is `METHOD_SUBSTITUTE` (later files override earlier ones)
+
+```python
+import alexber.utils.ymlparsers as ymlparsers
+
+ymlparsers.initConfig()
+
+# Load a single file
+config = ymlparsers.load(['config.yml'])
+
+# Load multiple files — config-dev.yml overrides config.yml
+config = ymlparsers.load(['config.yml', 'config-dev.yml'])
+```
+
+**With Jinja2 variable substitution:**
+
+Given `config.yml`:
+
+```yaml
+app:
+  inner_host_name: google.com
+  cli_template: ping {{app.inner_host_name}}
+```
+
+```python
+config = ymlparsers.load(['config.yml'])
+config['app']['cli_template']  # => 'ping google.com'
+```
+
+After a profile override in `config-dev.yml` that sets `inner_host_name: yahoo.com`, the template resolves to `'ping yahoo.com'`.
+
+#### Parameters
+
+<ParamField body="yaml_files" type="list[str]">
+  Ordered list of YAML file paths or YAML strings. Files are merged left to right — each subsequent file overrides the previous.
+</ParamField>
+
+<ParamField body="method" type="int" optional>
+  Merge method. One of `hiyapyco.METHOD_SIMPLE`, `METHOD_MERGE`, or `METHOD_SUBSTITUTE` (default).
+</ParamField>
+
+<ParamField body="mergelists" type="bool" optional>
+  Whether to merge lists. Defaults to `False` (lists are replaced).
+</ParamField>
+
+<ParamField body="interpolate" type="bool" optional>
+  Whether to perform Jinja2 variable substitution. Defaults to `True`.
+</ParamField>
+
+<ParamField body="castinterpolated" type="bool" optional>
+  Whether to cast interpolated string values to Python types. Defaults to `True`.
+</ParamField>
+
+<ParamField body="encoding" type="str" optional>
+  File encoding. Defaults to `'utf-8'`.
+</ParamField>
+
+<ParamField body="failonmissingfiles" type="bool" optional>
+  Raise an error if a file does not exist. Defaults to `True`.
+</ParamField>
+
+---
+
+## Disabling variable substitution
+
+### `DisableVarSubst()`
+
+A context manager that temporarily disables Jinja2 variable substitution inside `load()`. This is used internally by `init_app_conf` to read the raw base config (including unresolved `{{...}}` templates) before merging.
+
+```python
+with ymlparsers.DisableVarSubst():
+    raw_config = ymlparsers.load(['config.yml'])
+
+# raw_config['app']['cli_template'] => 'ping {{app.inner_host_name}}'
+# (substitution did NOT happen)
+```
+
+The context manager is thread-safe: it acquires `HiYaPyCo.jinja2Lock` and restores the original delimiter strings in the `finally` block, even if an exception is raised.
+
+You can also pass a custom Jinja2 environment and lock:
+
+```python
+from jinja2 import Environment, DebugUndefined
+from threading import RLock
+
+my_env = Environment(undefined=DebugUndefined)
+my_lock = RLock()
+
+with ymlparsers.DisableVarSubst(jinja2ctx=my_env, jinja2Lock=my_lock):
+    raw = ymlparsers.load(['config.yml'])
+```
+
+#### Parameters
+
+<ParamField body="jinja2ctx" type="jinja2.Environment" optional>
+  Custom Jinja2 environment to disable substitution on. Defaults to `HiYaPyCo.jinja2ctx`.
+</ParamField>
+
+<ParamField body="jinja2Lock" type="RLock" optional>
+  Lock for thread safety. Must be the same lock used by `load()`. Defaults to `HiYaPyCo.jinja2Lock`.
+  Cannot be provided without `jinja2ctx`.
+</ParamField>
+
+---
+
+## Dumping YAML
+
+### `safe_dump(data, stream=None, **kwargs)`
+
+Dumps a Python object to YAML format. Supports primitive types, lists, dicts, and `collections.OrderedDict`.
+
+By default:
+- Block style (`default_flow_style=False`)
+- Key order is preserved (`sort_keys=False`)
+
+```python
+import io
+import alexber.utils.ymlparsers as ymlparsers
+from collections import OrderedDict
+
+ymlparsers.initConfig()
+
+data = OrderedDict([
+    ('general', OrderedDict([('profiles', ['dev', 'local'])])),
+    ('app', OrderedDict([('host_name', 'google.com')])),
+])
+
+# Dump to a stream
+with io.StringIO() as buf:
+    ymlparsers.safe_dump(data, stream=buf)
+    yaml_text = buf.getvalue()
+
+print(yaml_text)
+# general:
+#   profiles:
+#   - dev
+#   - local
+# app:
+#   host_name: google.com
+```
+
+#### Parameters
+
+<ParamField body="data" type="any">
+  The Python object to serialize.
+</ParamField>
+
+<ParamField body="stream" type="IO" optional>
+  A writable stream. If `None`, returns a string (via `yaml.dump_all` semantics).
+</ParamField>
+
+<ParamField body="default_flow_style" type="bool" optional>
+  Controls YAML style. `False` (default) uses block style. Pass `True` for inline/flow style.
+</ParamField>
+
+<ParamField body="sort_keys" type="bool" optional>
+  Whether to sort dictionary keys alphabetically. Defaults to `False` (insertion order preserved).
+</ParamField>
+
+---
+
+### `as_str(data, **kwargs)`
+
+Returns a string representation of the data in YAML format. A convenience wrapper around `safe_dump()`.
+
+```python
+data = {'general': {'profiles': ['dev', 'local']}}
+yaml_str = ymlparsers.as_str(data)
+print(yaml_str)
+# general:
+#   profiles:
+#   - dev
+#   - local
+```
+
+#### Parameters
+
+<ParamField body="data" type="any">
+  The Python object to serialize to a YAML string.
+</ParamField>
+
+Accepts the same `**kwargs` as `safe_dump()`.
+
+---
+
+## `initConfig(**kwargs)`
+
+Initializes the module. Safe to call with no arguments. Must be called before `load()` or `safe_dump()`.
+
+<ParamField body="jinja2Lock" type="RLock" optional>
+  Thread lock for synchronization in `DisableVarSubst` and `load()`. Defaults to a new `RLock()`.
+  Available as `HiYaPyCo.jinja2Lock` after initialization.
+</ParamField>
+
+<ParamField body="jinja2ctx" type="dict" optional>
+  Configuration dict for the Jinja2 `Environment`. Supports all `Environment` keyword arguments plus a `globals` sub-key:
+  - `undefined`: defaults to `DebugUndefined`
+  - `globals`: dict of global functions available in templates; `uname` (`platform.uname`) is always injected
+
+  ```python
+  ymlparsers.initConfig(
+      jinja2ctx={
+          'undefined': StrictUndefined,
+          'globals': {'my_fn': some_function}
+      }
+  )
+  ```
+
+  Available as `HiYaPyCo.jinja2ctx` after initialization.
+</ParamField>
+
+<ParamField body="load" type="dict" optional>
+  Default keyword arguments for `load()`. Overrides the built-in defaults:
+
+  ```python
+  # Built-in defaults:
+  {
+      'method': hiyapyco.METHOD_SUBSTITUTE,
+      'mergelists': False,
+      'interpolate': True,
+      'castinterpolated': True
+  }
+  ```
+</ParamField>
+
+<ParamField body="safe_dump" type="dict" optional>
+  Default keyword arguments for `safe_dump()` and `as_str()`. Overrides the built-in defaults:
+
+  ```python
+  # Built-in defaults:
+  {
+      'default_flow_style': False,
+      'sort_keys': False
+  }
+  ```
+</ParamField>
+
+### Customizing defaults example
+
+```python
+from hiyapyco import METHOD_SIMPLE
+
+ymlparsers.initConfig(
+    load={
+        'method': METHOD_SIMPLE,
+        'mergelists': True,
+        'interpolate': False,
+    },
+    safe_dump={
+        'default_flow_style': True,
+        'sort_keys': True,
+    }
+)
+```
+
+---
+
+## Thread safety
+
+`load()` acquires `HiYaPyCo.jinja2Lock` for every interpolated string. `DisableVarSubst` also acquires the same lock. Both are safe to use concurrently from multiple threads — a common pattern is one thread loading with substitution and another loading without it simultaneously.

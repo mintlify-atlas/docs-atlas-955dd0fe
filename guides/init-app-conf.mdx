@@ -1,0 +1,377 @@
+---
+title: "App Configuration Parsing"
+description: "Parse CLI arguments and layered YAML config files into a single merged dictionary using init_app_conf."
+---
+
+The `init_app_conf` module is the primary configuration entry point for AlexBerUtils applications. It unifies command-line argument parsing with hierarchical YAML file loading and profile-based overriding into one function call.
+
+<Warning>
+**Optional dependency required.** This module depends on `ymlparsers`, which requires third-party packages. Install them first:
+
+```bash
+pip install alex-ber-utils[yml]
+```
+</Warning>
+
+## How it works
+
+<Steps>
+  <Step title="Parse CLI arguments">
+    CLI arguments of the form `--key=value` are read first. The special argument `--general.config.file` (default: `config.yml`) points to the base YAML file.
+  </Step>
+  <Step title="Load base YAML">
+    The base config file is loaded. `general.profiles` determines which additional profile files to layer on top.
+  </Step>
+  <Step title="Apply profile layering">
+    If profiles are `[dev, local]`, the module loads `config.yml`, then overrides with `config-dev.yml`, then `config-local.yml`.
+  </Step>
+  <Step title="Apply CLI overrides">
+    CLI arguments are applied last, overriding YAML values. Which keys can be overridden is controlled by `general.whiteListSysOverride`.
+  </Step>
+  <Step title="Return merged dict">
+    The result is an `OrderedDict` of dicts containing the fully merged configuration, including resolved `general.profiles`, `general.whiteListSysOverride`, and `general.config.file`.
+  </Step>
+</Steps>
+
+## Setup
+
+Call `initConfig()` once at application startup — typically in the main thread — before calling any other function in this module.
+
+```python
+import alexber.utils.init_app_conf as init_app_conf
+import alexber.utils.ymlparsers as ymlparsers
+
+# Initialize ymlparsers first (required dependency)
+ymlparsers.initConfig()
+
+# Initialize init_app_conf (uses defaults: implicit_convert=True)
+init_app_conf.initConfig()
+```
+
+To disable implicit type conversion globally:
+
+```python
+init_app_conf.initConfig(
+    default_parser_kwargs={'implicit_convert': False}
+)
+```
+
+You can also supply a custom parser class by name:
+
+```python
+init_app_conf.initConfig(
+    default_parser_cls='myapp.config.MyAppConfParser'
+)
+```
+
+---
+
+## Complete example
+
+### Directory layout
+
+```
+myapp/
+  config.yml
+  config-dev.yml
+  config-local.yml
+  main.py
+```
+
+### `config.yml`
+
+```yaml
+general:
+  profiles:
+    - dev
+    - local
+
+  log:
+    version: 1
+    disable_existing_loggers: False
+    formatters:
+      detail:
+        format: '%(asctime)-15s %(levelname)s [%(name)s.%(funcName)s] %(message)s'
+        datefmt: '%Y-%m-%d %H:%M:%S'
+    handlers:
+      console:
+        class: logging.StreamHandler
+        level: DEBUG
+        formatter: detail
+        stream: ext://sys.stdout
+    root:
+      level: DEBUG
+      handlers: [console]
+
+app:
+  host_name: google.com
+  news: cnn.com
+  white_list:
+    - gamma
+    - alpha
+    - betha
+```
+
+### `config-dev.yml`
+
+```yaml
+general:
+  log:
+    root:
+      level: INFO
+
+app:
+  host_name: yahoo.com
+  news: cnn.com
+```
+
+### `main.py`
+
+```python
+import alexber.utils.init_app_conf as init_app_conf
+import alexber.utils.ymlparsers as ymlparsers
+
+def main():
+    ymlparsers.initConfig()
+    init_app_conf.initConfig()
+
+    dd = init_app_conf.parse_config()
+    # dd['app']['host_name'] => 'yahoo.com'  (from config-dev.yml)
+    # dd['general']['profiles'] => ['dev', 'local']
+    # dd['general']['config']['file'] => '/absolute/path/to/config.yml'
+    return dd
+
+if __name__ == '__main__':
+    main()
+```
+
+### CLI invocation
+
+```bash
+# Use a custom config file and override the profile
+python main.py \
+  --general.config.file=config.yml \
+  --general.profiles=dev \
+  --app.host_name=staging.example.com
+```
+
+---
+
+## Profile system
+
+Profiles allow environment-specific config files to layer on top of the base config.
+
+```bash
+# Loads: config.yml -> config-dev.yml -> config-local.yml -> CLI args
+python main.py --general.profiles=dev,local
+```
+
+Profiles can also be defined directly in `config.yml`:
+
+```yaml
+general:
+  profiles:
+    - dev
+    - local
+```
+
+CLI `--general.profiles` always takes precedence over the YAML value.
+
+---
+
+## `general.whiteListSysOverride`
+
+By default, any top-level key that exists in the base YAML can be overridden from the CLI. To restrict which keys are CLI-overridable, set `general.whiteListSysOverride` in the YAML:
+
+```yaml
+general:
+  whiteListSysOverride:
+    - app.host_name
+```
+
+With this setting, only `--app.host_name` will be accepted from the CLI. All other CLI keys (e.g., `--app.portal`) are silently ignored.
+
+```bash
+# app.host_name is allowed; app.portal is ignored
+python main.py \
+  --app.host_name=10.20.40.60 \
+  --app.portal=reddit.com
+```
+
+<Warning>
+`general.whiteListSysOverride` itself **cannot** be overridden from the CLI — it is always read from the YAML file.
+</Warning>
+
+---
+
+## `general.listEnsure`
+
+Keys listed under `general.listEnsure` are treated as comma-delimited lists when provided as CLI arguments:
+
+```yaml
+general:
+  listEnsure:
+    - app.white_list
+    - app.alt_white_list
+```
+
+```bash
+# app.white_list will be parsed as ['alpha', 'betha', 'gamma']
+python main.py --app.white_list=alpha,betha,gamma
+```
+
+---
+
+## API reference
+
+### `initConfig(**kwargs)`
+
+Initializes the module. Must be called before `parse_config()`. Safe to call with no arguments.
+
+<ParamField body="default_parser_cls" type="class | str" optional>
+  The parser class to use. Accepts a class object or a fully-qualified class name string.
+  Defaults to `AppConfParser`.
+</ParamField>
+
+<ParamField body="default_parser_kwargs" type="dict" optional>
+  Default keyword arguments passed to the parser class constructor. Supported keys:
+  - `implicit_convert` (bool, default `True`): whether to auto-convert string values to Python types.
+</ParamField>
+
+---
+
+### `parse_config(argumentParser=None, args=None, implicit_convert=None)`
+
+The main function. Parses CLI arguments and YAML files, returning a fully merged `OrderedDict`.
+
+<ParamField body="argumentParser" type="ArgumentParser" optional>
+  An `argparse.ArgumentParser` instance. If `None`, a new one is created automatically.
+</ParamField>
+
+<ParamField body="args" type="list[str]" optional>
+  Explicit argument list. If provided, `sys.argv` is suppressed. Useful for testing.
+
+  ```python
+  dd = parse_config(args=['--general.profiles=dev', '--app.host_name=localhost'])
+  ```
+</ParamField>
+
+<ParamField body="implicit_convert" type="bool" optional>
+  Controls type conversion for CLI argument values.
+  - `None` (default): uses the value set in `initConfig()` (default `True`).
+  - `True`: converts strings to Python types (`'1000'` → `1000`, `'True'` → `True`, `'None'` → `None`).
+  - `False`: all CLI values remain as strings.
+</ParamField>
+
+**Returns:** `OrderedDict` with the fully merged configuration. Always includes:
+- `general.config.file` — absolute path to the resolved base YAML file
+- `general.profiles` — the resolved list of active profiles
+- `general.whiteListSysOverride` — the resolved whitelist
+- `general.listEnsure` — the resolved list-ensure keys
+
+---
+
+### `mask_value(value, implicit_convert=None)`
+
+Converts a string value to an appropriate Python type.
+
+<ParamField body="value" type="str">
+  The string to convert.
+</ParamField>
+
+<ParamField body="implicit_convert" type="bool" optional>
+  If `None`, uses the value from `initConfig()`. If `True`, converts to Python built-in types. If `False`, returns the value as-is.
+</ParamField>
+
+```python
+from alexber.utils.init_app_conf import mask_value
+
+mask_value('1000')    # => 1000   (int)
+mask_value('0.1')     # => 0.1   (float)
+mask_value('True')    # => True  (bool, case-insensitive)
+mask_value('None')    # => None
+mask_value('John')    # => 'John' (str, unchanged)
+
+# Disable conversion for a specific call
+mask_value('True', implicit_convert=False)  # => 'True' (str)
+```
+
+Boolean conversion is case-insensitive: `'true'`, `'True'`, `'TRUE'` all become `True`.
+
+---
+
+### `to_convex_map(d, white_list_flat_keys=None, implicit_convert=None)`
+
+Converts a flat dot-notation dictionary into a nested `OrderedDict`.
+
+<ParamField body="d" type="dict">
+  A flat dictionary with dot-separated keys, e.g. `{'general.profiles': 'dev', 'app.host_name': 'localhost'}`.
+</ParamField>
+
+<ParamField body="white_list_flat_keys" type="list[str]" optional>
+  If provided, only keys that start with one of the listed prefixes are included in the output.
+</ParamField>
+
+<ParamField body="implicit_convert" type="bool" optional>
+  Controls type conversion of values. Defaults to the value set in `initConfig()`.
+</ParamField>
+
+```python
+from alexber.utils.init_app_conf import to_convex_map
+
+flat = {
+    'general.profiles': 'dev',
+    'app.host_name': 'localhost',
+    'app.port': '8080',
+    'db.unused': 'ignored',
+}
+
+# Filter to only 'general' and 'app' keys
+result = to_convex_map(flat, white_list_flat_keys=['general', 'app'])
+# => OrderedDict({
+#      'general': {'profiles': 'dev'},
+#      'app': {'host_name': 'localhost', 'port': 8080}
+#    })
+```
+
+Keys without a dot are skipped. Values are converted via `mask_value()` when `implicit_convert=True`.
+
+---
+
+### `merge_list_value_in_dicts(flat_d, d, main_key, sub_key, implicit_convert=None)`
+
+Merges a list value from a flat dict and a nested dict. The flat dict value takes precedence when non-empty.
+
+<ParamField body="flat_d" type="dict">
+  Flat dictionary (typically from parsed CLI args). Key is `main_key + '.' + sub_key`.
+</ParamField>
+
+<ParamField body="d" type="dict">
+  Nested dictionary (typically from parsed YAML). Value is at `d[main_key][sub_key]`.
+</ParamField>
+
+<ParamField body="main_key" type="str">
+  The top-level key, e.g. `'general'`.
+</ParamField>
+
+<ParamField body="sub_key" type="str">
+  The nested key, e.g. `'profiles'`.
+</ParamField>
+
+<ParamField body="implicit_convert" type="bool" optional>
+  Applied only to the `flat_d` value. Defaults to the value set in `initConfig()`.
+</ParamField>
+
+```python
+from alexber.utils.init_app_conf import merge_list_value_in_dicts
+
+flat_d = {'app.ports': '10000,10001'}
+d = {'app': {'ports': ['default']}}
+
+result = merge_list_value_in_dicts(flat_d, d, 'app', 'ports')
+# => [10000, 10001]  (flat_d value wins; converted to ints)
+
+# When flat_d has no value, d's value is used:
+result = merge_list_value_in_dicts({}, d, 'app', 'ports')
+# => ['default']
+```
